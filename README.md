@@ -2,11 +2,11 @@
 
 **A transport-agnostic reliability protocol for real-time multiplayer combat games.**
 
-ARCnet is a compact TypeScript protocol layer that adds sequencing, selective-acknowledgement retransmit, forward error correction (FEC), and adaptive congestion control on top of *any* byte transport — WebRTC DataChannels, WebSockets, raw UDP, or a Discord Activity's proxied socket. It was built for and is battle-tested in **Arcbound**, a fast-paced arena combat game by [Arcbound Interactive](https://arcboundinteractive.com), where ~33 Hz state snapshots and inputs have to survive lossy mobile networks.
+ARCnet is a compact TypeScript protocol layer that adds sequencing, selective-acknowledgement retransmit, forward error correction (FEC), and connection stats on top of *any* byte transport — WebRTC DataChannels, WebSockets, raw UDP, or a Discord Activity's proxied socket. It was built for and is battle-tested in **Arcbound**, a fast-paced arena combat game by [Arcbound Interactive](https://arcboundinteractive.com), where ~33 Hz state snapshots and inputs have to survive lossy mobile networks.
 
-> **Status:** v3.2 — in production in Arcbound. This repository is private; this document is a public overview.
+> **Status:** v4.0 — in production in Arcbound. This repository is private; this document is a public overview.
 >
-> **Stats:** 21 commits · TypeScript (100%) · ~2,800 lines of strict-mode TS (~1,100 in the core protocol, ~200 in the input codec) · 10 test suites, 66 tests · zero runtime dependencies
+> **Stats:** 21 commits · TypeScript (100%) · ~2,800 lines of strict-mode TS (~1,100 in the core protocol, ~200 in the input codec) · 10 test suites, 65 tests · zero runtime dependencies
 
 ---
 
@@ -40,25 +40,19 @@ Acknowledgement state (highest-received sequence plus a selective-ACK bitfield c
 
 Ordered delivery is hardened at both ends of a stream's life: a fresh stream waits for its true first packet even when a later one arrives first, and a hole the sender has stopped retransmitting is given up after a few seconds, so the events queued behind it are released instead of stalling.
 
-In Arcbound, the server sends match events on CRITICAL and snapshots on SEQUENCED. Inputs and fire events travel beside ARCnet as compact codec packets (section 6) rather than on RELIABLE: an early trial of fire on an acked channel gave way to plain unreliable sends.
+In Arcbound, the server sends match events on CRITICAL and snapshots on SEQUENCED. Inputs and fire events travel beside ARCnet as compact codec packets (section 5) rather than on RELIABLE: an early trial of fire on an acked channel gave way to plain unreliable sends.
 
-### 3. Continuously Adaptive Snapshot Pacing
+### 3. Honest Telemetry: RTT Percentiles and Receive-Side Loss
 
-Most game netcode throttles in coarse steps ("good / bad connection"). ARCnet's congestion controller blends windowed loss rate, RTT *trend* (recent samples vs. older samples, catching congestion before loss appears), and a smoothed bandwidth estimate into a single congestion score — and maps that score onto a **continuous** recommended snapshot interval (30–90 ms, i.e. 33 Hz down to 11 Hz), with a curve shaped to ramp gently under light congestion and back off decisively under heavy congestion. A discrete GOOD / FAIR / POOR quality tier is still exposed for callers that want simple branching, but the continuous signal eliminates the visible "gear shifts" that tier-stepped throttling causes.
-
-This is a library feature Arcbound does not switch on today: the game sends a snapshot every ~33 Hz physics tick at a fixed rate, after an early adaptive-rate trial starved clients of updates.
-
-### 4. Honest Telemetry: RTT Percentiles and Receive-Side Loss
-
-Every acknowledged packet yields a genuine application-level RTT sample. ARCnet keeps a rolling sample window and exposes **p50 / p95 / p99 RTT** directly from the session stats. On mobile links, average RTT looks fine while the p95 tells the real story — the percentile stats offer an honest jitter and tail-latency signal for interpolation buffers and quality decisions, with no external probing. RTT comes from whichever acked channel the peer is actually acknowledging, so a session whose acked traffic is all match events still measures it.
+Every acknowledged packet yields a genuine application-level RTT sample. ARCnet keeps a rolling sample window and exposes **p50 / p95 / p99 RTT** directly from the session stats. On mobile links, average RTT looks fine while the p95 tells the real story — the percentile stats offer an honest jitter and tail-latency signal for interpolation buffers, with no external probing. RTT comes from whichever acked channel the peer is actually acknowledging, so a session whose acked traffic is all match events still measures it.
 
 Loss is measured only where it can be measured honestly. The sender's loss rate counts acked channels only — a latest-wins snapshot stream is never acknowledged and would otherwise read as near-total loss. The receiver counts the sequence numbers it never saw on the sequenced channel, updated on every receive, so a receive-only peer gets a real loss figure with no ticking at all. Arcbound's client loss readout runs on these receive-side counters; its interpolation delay is sized from the game's own per-snapshot lateness samples rather than from the RTT percentiles.
 
-### 5. Packet Coalescence
+### 4. Packet Coalescence
 
 Small real-time packets are dominated by per-send transport overhead (DTLS/SCTP framing on WebRTC costs tens of bytes per send). ARCnet defines a batching envelope that fuses multiple protocol packets into one transport send, with a receive-side splitter that transparently unpacks a bundle back into individual packets — the rest of the protocol never knows batching happened. Truncated bundles degrade safely. Arcbound's server sends each snapshot together with its FEC parity as one bundle.
 
-### 6. Compact Binary Input Codec
+### 5. Compact Binary Input Codec
 
 A companion codec replaces JSON input and fire-event messages with packed binary encodings, achieving an **80–85% size reduction** (e.g. ~100-byte JSON inputs down to under 20 bytes). Tagged first bytes let a receiver cheaply branch between binary packet types and a JSON fallback, so the codec was adoptable incrementally without a flag day.
 
@@ -66,13 +60,13 @@ Since v3.2 an input can also carry its **sample time**: when the reported positi
 
 In Arcbound these packets ride an unreliable DataChannel beside ARCnet's framed traffic, each input resent with the previous few reports for redundancy. The server relays every reported position to the other players with its age, and the client maps the server's clock with the same fastest-delivery rule.
 
-### 7. Genuinely Transport-Agnostic Core
+### 6. Genuinely Transport-Agnostic Core
 
 ARCnet never opens a socket. The session consumes and produces `ArrayBuffer`s, so the identical protocol code runs over a WebRTC DataChannel (the UDP-like path), a WebSocket (TCP fallback with uniform stats), Node's raw UDP, or inside a **Discord Activity**, where all traffic is forced through Discord's proxy — the transport is re-pointed once and the protocol layer is untouched. The repo ships a worked Discord Activity integration (proxy URL mapping plus the embedded OAuth handshake and its non-obvious pitfalls).
 
 In Arcbound, ARCnet carries the WebRTC DataChannel path. Every client tries that upgrade; where it cannot connect, as inside Discord's Activity sandbox, the game stays on its WebSocket fallback, which carries the same snapshots without ARCnet framing.
 
-### 8. Snapshot Formats That Evolve per Connection (Arcbound)
+### 7. Snapshot Formats That Evolve per Connection (Arcbound)
 
 The payload ARCnet carries most is Arcbound's state snapshot. Its codec belongs to the game, not the library, but it is built to change safely on a live service:
 
@@ -90,7 +84,7 @@ Because FEC parity is as long as the longest packet it protects, every byte save
 The entire protocol is driven through one small session object:
 
 ```ts
-import { ARCnetSession, Channel, QualityTier } from 'arcnet';
+import { ARCnetSession, Channel } from 'arcnet';
 
 const session = new ARCnetSession();
 transport.onMessage((data) => {
@@ -100,22 +94,21 @@ transport.onMessage((data) => {
 });
 for (const buf of session.send(Channel.SEQUENCED, payload)) transport.send(buf);
 setInterval(() => {
-  for (const buf of session.tick(Date.now())) transport.send(buf); // retransmits + congestion eval
+  for (const buf of session.tick(Date.now())) transport.send(buf); // retransmits + stats
 }, 50);
-if (session.getQuality() === QualityTier.POOR) throttleNonEssentialTraffic();
 ```
 
-`getStats()` exposes the full telemetry surface: smoothed RTT, `rttP50` / `rttP95` / `rttP99`, loss rate, quality tier, estimated bandwidth, goodput, the adaptive snapshot interval, retransmit and FEC-recovery counters, receive-side sequenced counters, ACK counters, and byte/packet totals.
+`getStats()` exposes the full telemetry surface: smoothed RTT, `rttP50` / `rttP95` / `rttP99`, loss rate, estimated bandwidth, goodput, retransmit and FEC-recovery counters, receive-side sequenced counters, ACK counters, and byte/packet totals.
 
 ## Quality & Testing
 
 - **Strict TypeScript** throughout; zero runtime dependencies.
-- **66 tests across 10 Vitest suites** covering round-trip framing, header validation and version rejection, FEC recovery (including out-of-order parity arrival and variable-length groups), send/retransmit behavior, loss-rate accounting, modular sequence ordering across the 16-bit wrap boundary, RTT percentile math, ACK-only packets and the retransmits they prevent, ordered-stream start and hole give-up, and the input codec's sample time (including old-decoder compatibility).
+- **65 tests across 10 Vitest suites** covering round-trip framing, header validation and version rejection, FEC recovery (including out-of-order parity arrival and variable-length groups), send/retransmit behavior, loss-rate accounting, modular sequence ordering across the 16-bit wrap boundary, RTT percentile math, ACK-only packets and the retransmits they prevent, ordered-stream start and hole give-up, and the input codec's sample time (including old-decoder compatibility).
 - Ships as a CommonJS build consumable from both ESM `import` and CJS `require()` code.
 
 ## Documents
 
-- [ARCHITECTURE.md](ARCHITECTURE.md) — layer stack, packet flow, transport abstraction, FEC/ACK paths, and the congestion control loop, with diagrams.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — layer stack, packet flow, transport abstraction, FEC/ACK paths, and connection stats, with diagrams.
 - [SETUP.md](SETUP.md) — the toolchain and environment needed to build a comparable stack.
 
 ## License

@@ -80,7 +80,7 @@
 
   <g>
     <rect class="node" x="400" y="352" width="320" height="56"/>
-    <text class="n-title" x="414" y="376">feed congestion ctrl</text>
+    <text class="n-title" x="414" y="376">feed connection stats</text>
     <text class="n-sub" x="414" y="395">acks cleared · RTT · bytes</text>
   </g>
   <path class="edge" d="M560 300 V352" marker-end="url(#arr3)"/>

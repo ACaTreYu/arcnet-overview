@@ -89,7 +89,7 @@
   </g>
   <g>
     <rect class="node" x="560" y="290" width="400" height="48"/>
-    <text class="n-title" x="574" y="318">congestion controller</text>
+    <text class="n-title" x="574" y="318">connection stats</text>
   </g>
   <g>
     <rect class="node" x="560" y="352" width="400" height="54"/>

@@ -80,6 +80,5 @@ Simulating a lossy link in tests requires no network at all: because the session
 4. Piggyback ACK state on every packet before considering dedicated ACK traffic — but give a peer that only receives acked traffic a header-only ACK, or the sender retransmits everything.
 5. Bound every cache and retry loop — pending maps, FEC stores, ordered-delivery queues — so a hostile or dead peer cannot grow memory. When the sender gives up on a packet, the receiver's ordered queue must give up on that hole too.
 6. Measure RTT from real acknowledgements and keep percentiles, not just averages. Count loss only where it can be acknowledged, and measure it on the receiver from sequence gaps.
-7. Make congestion response continuous, not stepped, and derive it from trends as well as levels.
-8. Have the sender stamp when a sample was true, and map clocks with the fastest recent delivery, not an average.
-9. Evolve payloads per connection: a capability announcement plus skippable, length-prefixed extensions let client and server deploy in either order.
+7. Have the sender stamp when a sample was true, and map clocks with the fastest recent delivery, not an average.
+8. Evolve payloads per connection: a capability announcement plus skippable, length-prefixed extensions let client and server deploy in either order.

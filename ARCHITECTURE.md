@@ -1,6 +1,6 @@
 # ARCnet Architecture
 
-ARCnet is a session-oriented reliability layer that sits between game logic and any byte transport. This document describes the system's structure and data flows. Wire-format specifics and the novel algorithms (FEC construction, congestion scoring, retransmit policy) are described conceptually — the source is private.
+ARCnet is a session-oriented reliability layer that sits between game logic and any byte transport. This document describes the system's structure and data flows. Wire-format specifics and the novel algorithms (FEC construction, retransmit policy) are described conceptually — the source is private.
 
 ## Layer Stack
 
@@ -47,20 +47,12 @@ Acked channels keep unacknowledged packets in a pending map. A periodic `tick()`
 
 Retransmits are re-encoded with *current* ACK state, so even a retransmission carries fresh acknowledgement information. Packets exceeding the retry budget are dropped rather than retried forever; the receiver's hole give-up (above) is the other half of that contract.
 
-## Congestion Control Loop
+## Connection Stats
 
-The controller is designed as a closed loop between measurement and the game's send rate:
-
-![Congestion control loop](assets/diagram-5-congestion.svg)
-
-Key ideas, conceptually:
-
-- **Trend, not just level.** Comparing recent RTT samples against older ones detects queue buildup *before* loss occurs, so throttling can begin early.
-- **Continuous output.** The blended congestion score maps onto a smooth recommended snapshot interval rather than discrete steps, avoiding oscillation and visible rate "gear shifts." The discrete tier remains available for simple branching.
 - **Honest loss.** Only acked channels count toward the sender's loss rate, since a latest-wins stream is never acknowledged and would read as near-total loss. RTT is taken from whichever acked channel the peer is acknowledging.
 - **Honest tail latency.** Percentile RTT (p50/p95/p99) is computed from the live sample window — the p95/p99 signals are there for interpolation-buffer sizing on jittery mobile links where averages are misleading.
 
-Arcbound leaves the loop open today: it sends snapshots at a fixed ~33 Hz (an early adaptive-rate trial starved clients), and it sizes its interpolation delay from its own per-snapshot lateness samples rather than from the RTT percentiles.
+Arcbound sizes its interpolation delay from its own per-snapshot lateness samples rather than from the RTT percentiles.
 
 ## Transport Abstraction
 
